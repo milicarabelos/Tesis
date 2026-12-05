@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Evalúa los adapters QLoRA de finetune/adapters con run_eval.py, junto con su baseline
 # (el mismo modelo en NF4 sin adapter). Todo en bf16, el compute dtype con el que se entrenó.
-# Resultados en ${OUTPUT_DIR}_finetuned/resultados_finetuned.xlsx
+# Cada adapter (y el baseline) se evalúa en una corrida separada:
+#   ${OUTPUT_DIR}_finetuned-<tarea>-s<seed>/resultados_finetuned-<tarea>-s<seed>.xlsx   (ej. finetuned-boolq-s0)
+#   ${OUTPUT_DIR}_finetuned-baseline/...
+# y el log de cada corrida en <esa carpeta>/logs/<fecha>.log (nunca se pisa).
 #
 # uso: run_finetuned.sh [--model ID] [--baseline 0|1]
 #   ADAPTERS="ruta1 ruta2" para elegir adapters puntuales (default: todos los del modelo)
@@ -31,16 +34,11 @@ if [[ -z "${ADAPTERS:-}" ]]; then
   shopt -u nullglob
 fi
 
-# peft va primero: run_eval.py usa la entrada como label y la recorta a 150 caracteres
-DEFAULT_MODELS=""
-[[ "$BASELINE" == 1 ]] && DEFAULT_MODELS="$NF4"
-for a in $ADAPTERS; do DEFAULT_MODELS+=" peft=$a,$NF4"; done
-[[ -n "${DEFAULT_MODELS// /}" ]] || { echo "no hay adapters en $ADIR para $NAME" >&2; exit 1; }
+[[ -n "${ADAPTERS// /}" || "$BASELINE" == 1 ]] || { echo "no hay adapters en $ADIR para $NAME" >&2; exit 1; }
 
-export MODELS="${MODELS:-$DEFAULT_MODELS}"
 # tareas entrenadas + MMLU para medir olvido; SQAC no se entrena (agregarla a mano si se quiere medir su olvido)
 export BENCHMARKS="${BENCHMARKS:-boolq wic openbookqa mmlu}"
-export OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/benchmarks/results}"
+OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/benchmarks/results}"
 export BATCH_SIZE="${BATCH_SIZE:-8}"
 export NUM_FEWSHOT="${NUM_FEWSHOT:-0}"
 export APPLY_CHAT_TEMPLATE="${APPLY_CHAT_TEMPLATE:-0}"
@@ -48,4 +46,21 @@ export APPLY_CHAT_TEMPLATE="${APPLY_CHAT_TEMPLATE:-0}"
 export DTYPE="${DTYPE:-bfloat16}"
 export HF_DEACTIVATE_ASYNC_LOAD="${HF_DEACTIVATE_ASYNC_LOAD:-1}"
 
-python "$ROOT/benchmarks/run_eval.py" --exp finetuned
+# corre run_eval.py con un solo modelo en ${OUTPUT_DIR}_<exp>, log con fecha en <carpeta>/logs/
+run_one() {
+  local exp="$1" model="$2"
+  local logdir="${OUTPUT_DIR}_${exp}/logs"
+  mkdir -p "$logdir"
+  local log="$logdir/$(date +%Y%m%d_%H%M%S).log"
+  echo "===== $exp $(date) -> $log ====="
+  MODELS="$model" OUTPUT_DIR="$OUTPUT_DIR" python "$ROOT/benchmarks/run_eval.py" --exp "$exp" 2>&1 | tee "$log" \
+    || echo "[ERROR] $exp falló (ver $log)" >&2
+}
+
+[[ "$BASELINE" == 1 ]] && run_one finetuned-baseline "$NF4"
+# peft va primero: run_eval.py usa la entrada como label y la recorta a 150 caracteres
+for a in $ADAPTERS; do
+  task="$(basename "$a")"; task="${task#"$NAME"-}"   # Llama-3.1-8B-boolq-s0 -> boolq-s0
+  run_one "finetuned-$task" "peft=$a,$NF4"
+done
+echo "===== FIN $(date) ====="
