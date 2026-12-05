@@ -10,12 +10,13 @@ QDIR="$ROOT/test_methods/quantized"
 BASE_MODEL="${BASE_MODEL:-meta-llama/Llama-3.1-8B}"
 BASELINE=1
 ONLY_BASELINE=0
+EXTRA=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --model) BASE_MODEL="$2"; shift 2 ;;
     --baseline) BASELINE="$2"; shift 2 ;;
     --only-baseline) ONLY_BASELINE=1; shift ;;
-    *) echo "argumento desconocido: $1" >&2; exit 1 ;;
+    *) EXTRA+=("$1"); shift ;;
   esac
 done
 
@@ -41,4 +42,4 @@ export DTYPE="${DTYPE:-float16}"
 # pre-cuantizados; NF4 ya carga secuencial, así que los tiempos de carga quedan comparables
 export HF_DEACTIVATE_ASYNC_LOAD="${HF_DEACTIVATE_ASYNC_LOAD:-1}"
 
-python "$ROOT/benchmarks/run_eval.py" --exp quantized
+python "$ROOT/benchmarks/run_eval.py" --exp quantized "${EXTRA[@]}"

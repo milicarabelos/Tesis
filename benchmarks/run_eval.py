@@ -19,6 +19,7 @@ Variables de entorno (las define el sbatch):
   DTYPE         default bfloat16 (se ignora si el model_args ya trae dtype=)
   APPLY_CHAT_TEMPLATE  "1" para activarlo (default 0)
   LIMIT         nº de ejemplos por tarea, solo para smoke tests (default: todos)
+  MAX_LENGTH    contexto máximo de lm-eval (default: el del modelo; ej. 2048 para wikitext)
   PERF          "0" para saltear el micro-benchmark de inferencia (default 1)
   PERF_PROMPT_TOKENS / PERF_NEW_TOKENS / PERF_REPEATS
                 largo del prompt, tokens generados y repeticiones del
@@ -320,6 +321,8 @@ def evaluate_model(entry, tasks, cfg, raw_dir, task_manager, force=False):
     # deja de cortar en el límite de la tarea. Sin él, el límite es el mismo para todos los modelos.
     if getattr(model, "generation_config", None) is not None:
         model.generation_config.max_new_tokens = None
+    if cfg["max_length"]:
+        hflm_kwargs.setdefault("max_length", cfg["max_length"])
     lm = HFLM(pretrained=model, tokenizer=tokenizer, batch_size=cfg["batch_size"], **hflm_kwargs)
     sync()
     load_time = time.perf_counter() - t0
@@ -511,6 +514,7 @@ def main():
         "dtype": os.environ.get("DTYPE", "bfloat16"),
         "chat": os.environ.get("APPLY_CHAT_TEMPLATE", "0") == "1",
         "limit": int(limit) if limit else None,
+        "max_length": int(os.environ["MAX_LENGTH"]) if os.environ.get("MAX_LENGTH") else None,
         "device": "cuda",
         "perf": os.environ.get("PERF", "1") == "1",
         "perf_prompt_tokens": int(os.environ.get("PERF_PROMPT_TOKENS", 512)),
