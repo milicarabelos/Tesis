@@ -47,7 +47,7 @@ def parse_args():
     p.add_argument("--grad-accum", type=int, default=4)
     p.add_argument("--max-grad-norm", type=float, default=0.3)
     p.add_argument("--adam-beta2", type=float, default=0.999)
-    p.add_argument("--optim", default="adamw_torch")  # paged_* falla en gordito (HAMI vGPU)
+    p.add_argument("--optim", default="adamw_torch")
     # duración y selección (adaptado a datasets chicos, ver README)
     p.add_argument("--epochs", type=float, default=3)
     p.add_argument("--dtype", default="bfloat16")
