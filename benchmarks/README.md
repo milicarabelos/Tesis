@@ -101,6 +101,11 @@ existe, retoma lo que falte; para re-evaluar todo desde cero, agregá `--force`.
 	- Se corre una vez por modelo; si las tareas ya estaban hechas pero falta el benchmark,
 	  el modelo se carga solo para medirlo.
 
+- `MAX_LENGTH`: contexto máximo que usa `lm-eval` (se pasa a `HFLM` como `max_length`).
+	- Default: el del modelo.
+	- Útil en tareas de contexto largo, por ejemplo `MAX_LENGTH=2048` para wikitext.
+	- Si en `MODELS` ya viene `max_length=...` en el `model_args`, ese valor tiene prioridad.
+
 - `PERF_PROMPT_TOKENS`: largo del prompt del micro-benchmark. Default: `512`
 - `PERF_NEW_TOKENS`: tokens generados en el micro-benchmark. Default: `128`
 - `PERF_REPEATS`: repeticiones (se reporta la mediana). Default: `3`
@@ -177,6 +182,28 @@ Los `raw/*.json` guardan las filas por tarea (`rows`) y el micro-benchmark (`per
 Los raws generados con versiones anteriores del script no tienen las columnas nuevas;
 para obtenerlas hay que re-correr con `--force`, o con `--redo <tarea>` si solo
 cambió una tarea.
+
+### `run_quantized.sh`
+
+Evalúa un modelo base y sus versiones cuantizadas con la configuración de la tesis:
+baseline fp16, AWQ y RTN (`test_methods/quantized/<Modelo>-awq|-rtn`) y bitsandbytes NF4 con
+double quant, en `boolq wic openbookqa sqac`, batch 8, 0-shot, `float16`.
+
+```bash
+benchmarks/run_quantized.sh                                   # Llama-3.1-8B, corrida 0
+benchmarks/run_quantized.sh --model Qwen/Qwen3-8B-Base --exp quantized-run1
+benchmarks/run_quantized.sh --baseline 0                      # sin el baseline fp16
+benchmarks/run_quantized.sh --only-baseline                   # solo el baseline
+```
+
+- `--model ID`: modelo base (default `meta-llama/Llama-3.1-8B`, o `BASE_MODEL`). Los checkpoints
+  AWQ/RTN se buscan por el último tramo del ID.
+- `--baseline 0|1`: incluir el baseline fp16 (default `1`).
+- `--only-baseline`: evaluar solo el baseline.
+- Cualquier otro argumento se pasa tal cual a `run_eval.py`. El script usa `--exp quantized`;
+  un `--exp` propio lo pisa (por ejemplo `--exp quantized-run1` para otra corrida), y también
+  se pueden pasar `--redo` o `--force`.
+- Las variables de entorno (`MODELS`, `BENCHMARKS`, `BATCH_SIZE`, `MAX_LENGTH`, …) pisan los defaults.
 
 ### Forzar el kernel de AWQ/RTN (`awq_backend`)
 
