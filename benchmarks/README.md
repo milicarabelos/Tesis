@@ -43,12 +43,17 @@ existe, retoma lo que falte; para re-evaluar todo desde cero, agregá `--force`.
 - `MODELS`: lista de modelos separada por espacios.
 	- Formato simple: `meta-llama/Llama-3.1-8B-Instruct`
 	- Formato avanzado (model_args completo): `pretrained=/ruta/base,peft=/ruta/adapter,load_in_4bit=True`
-	- Si una entrada contiene `=`, el script la toma como `model_args` completo.
+	- Formato corto con opciones: `/ruta/modelo,clave=valor` → se le antepone `pretrained=`.
+	  Ejemplo: `test_methods/quantized/Llama-3.1-8B-awq,awq_backend=exllama_v2`
+	- Si el primer elemento (antes de la primera coma) contiene `=`, el script toma la entrada
+	  como `model_args` completo.
 	- El modelo se carga con `transformers` en `load_hf()`; ahí se puede customizar la carga.
 	- Claves que interpreta el script:
 		- `pretrained`, `tokenizer` (default: igual a `pretrained`), `peft` (adapter LoRA), `dtype`
 		- `load_in_4bit=True` / `load_in_8bit=True` → `BitsAndBytesConfig`
 		  (con 4 bits también `bnb_4bit_quant_type=nf4` y `bnb_4bit_use_double_quant=True`; sin ellos usa fp4)
+		- `awq_backend=<backend>` → fuerza el kernel de gptqmodel para checkpoints AWQ/RTN
+		  (ver [Forzar el kernel de AWQ/RTN](#forzar-el-kernel-de-awqrtn-awq_backend))
 		- `max_length`, `add_bos_token`, `truncation`, `max_batch_size` → se pasan a `HFLM`
 	- Cualquier otra clave va directo a `AutoModelForCausalLM.from_pretrained`.
 	  Ejemplo: `pretrained=Qwen/Qwen2.5-7B,attn_implementation=sdpa,trust_remote_code=True`
@@ -95,6 +100,11 @@ existe, retoma lo que falte; para re-evaluar todo desde cero, agregá `--force`.
 	- `0`: desactivado
 	- Se corre una vez por modelo; si las tareas ya estaban hechas pero falta el benchmark,
 	  el modelo se carga solo para medirlo.
+
+- `MAX_LENGTH`: contexto máximo que usa `lm-eval` (se pasa a `HFLM` como `max_length`).
+	- Default: el del modelo.
+	- Útil en tareas de contexto largo, por ejemplo `MAX_LENGTH=2048` para wikitext.
+	- Si en `MODELS` ya viene `max_length=...` en el `model_args`, ese valor tiene prioridad.
 
 - `PERF_PROMPT_TOKENS`: largo del prompt del micro-benchmark. Default: `512`
 - `PERF_NEW_TOKENS`: tokens generados en el micro-benchmark. Default: `128`
@@ -172,6 +182,91 @@ Los `raw/*.json` guardan las filas por tarea (`rows`) y el micro-benchmark (`per
 Los raws generados con versiones anteriores del script no tienen las columnas nuevas;
 para obtenerlas hay que re-correr con `--force`, o con `--redo <tarea>` si solo
 cambió una tarea.
+
+### `run_quantized.sh`
+
+Evalúa un modelo base y sus versiones cuantizadas con la configuración de la tesis:
+baseline fp16, AWQ y RTN (`test_methods/quantized/<Modelo>-awq|-rtn`) y bitsandbytes NF4 con
+double quant, en `boolq wic openbookqa sqac`, batch 8, 0-shot, `float16`.
+
+```bash
+benchmarks/run_quantized.sh                                   # Llama-3.1-8B, corrida 0
+benchmarks/run_quantized.sh --model Qwen/Qwen3-8B-Base --exp quantized-run1
+benchmarks/run_quantized.sh --baseline 0                      # sin el baseline fp16
+benchmarks/run_quantized.sh --only-baseline                   # solo el baseline
+```
+
+- `--model ID`: modelo base (default `meta-llama/Llama-3.1-8B`, o `BASE_MODEL`). Los checkpoints
+  AWQ/RTN se buscan por el último tramo del ID.
+- `--baseline 0|1`: incluir el baseline fp16 (default `1`).
+- `--only-baseline`: evaluar solo el baseline.
+- Cualquier otro argumento se pasa tal cual a `run_eval.py`. El script usa `--exp quantized`;
+  un `--exp` propio lo pisa (por ejemplo `--exp quantized-run1` para otra corrida), y también
+  se pueden pasar `--redo` o `--force`.
+- Las variables de entorno (`MODELS`, `BENCHMARKS`, `BATCH_SIZE`, `MAX_LENGTH`, …) pisan los defaults.
+
+### Forzar el kernel de AWQ/RTN (`awq_backend`)
+
+Los checkpoints AWQ y RTN de `test_methods/quantized` se ejecutan con un kernel de gptqmodel.
+Sin opciones, gptqmodel elige uno solo (`auto`), y lo que elige depende de la plataforma:
+en NVIDIA (Gordito, A30) elige `marlin`; en AMD (Atom, R9700) cae a `torch_awq`, un fallback en
+PyTorch puro ~30× más lento en decode que el fp16. Para comparar kernels se puede forzar uno:
+
+```bash
+MODELS="test_methods/quantized/Llama-3.1-8B-awq,awq_backend=exllama_v2 \
+        test_methods/quantized/Llama-3.1-8B-rtn,awq_backend=exllama_v2" \
+BENCHMARKS="boolq wic openbookqa sqac" OUTPUT_DIR=results \
+BATCH_SIZE=8 NUM_FEWSHOT=0 APPLY_CHAT_TEMPLATE=0 DTYPE=float16 \
+python benchmarks/run_eval.py --exp quantized_exllamav2
+```
+
+- `awq_backend` se traduce a `AwqConfig(bits=4, backend=<backend>)` al cargar.
+- Valores aceptados y capa que se espera después de cargar:
+
+  | `awq_backend` | capa (`linear_impl`) |
+  |---|---|
+  | `gemm_triton` | `AwqGEMMTritonLinear` |
+  | `exllama_v2` | `AwqExllamaV2Linear` |
+  | `torch_awq` | `AwqTorchLinear` |
+  | `gemm` | `AwqGEMMLinear` |
+  | `marlin` | `AwqMarlinLinear` |
+
+- **Verificación:** después de cargar, si alguna capa cuantizada no es de la clase esperada
+  (por ejemplo porque el kernel no está compilado en ese env y gptqmodel cayó a otro), la corrida
+  se aborta **antes de escribir nada** en `raw/`. Así nunca queda un resultado etiquetado con un
+  kernel que no se usó.
+- **Qué queda registrado** en `perf` del `raw/*.json` (y en la hoja `performance`):
+  - `linear_impl`: clase de la capa que se usó de verdad (también sin `awq_backend`).
+  - `awq_backend`: el backend pedido (solo si se pasó).
+  - `conda_env`: nombre del env de Python con el que se corrió (`sys.prefix`); importa porque
+    algunos kernels solo existen en un env (en Atom, `exllama_v2` está en `awqkern`).
+- El nombre del raw incluye las opciones: `..._Llama-3.1-8B-awq_awq_backend_exllama_v2.json`.
+  Al copiarlo a `raw_results` se le quita el sufijo (ver
+  [`raw_results/README.md`](../raw_results/README.md)).
+
+#### `backend_results/run_backends.sh`
+
+Corre AWQ y RTN de Llama-3.1-8B y Qwen3-8B-Base con cada backend forzado de la máquina, con la
+misma configuración que `run_quantized.sh` (`boolq wic openbookqa sqac`, batch 8, 0-shot,
+float16). La máquina se detecta por `hostname`:
+
+| hostname | máquina | backends | env |
+|---|---|---|---|
+| `atom` | Atom (AMD, ROCm) | `gemm_triton`, `exllama_v2` | `rocm72`; `exllama_v2` con `~/awq_kernel_lab/env.sh` (`awqkern`) |
+| `jupyter-mcarabelos` | Gordito (NVIDIA, CUDA) | `exllama_v2`, `gemm` | `benchmarks` (`marlin` ya sale con `auto`) |
+
+```bash
+benchmarks/backend_results/run_backends.sh              # corrida 0
+benchmarks/backend_results/run_backends.sh -run1 -run2  # corridas 1 y 2
+```
+
+- Sale en `benchmarks/backend_results/<llama|qwen>/results_quantized<backend><sufijo>/`
+  (`raw/` + Excel), con el log en `benchmarks/backend_results/<llama|qwen>/run_quantized_<backend><sufijo>.log`
+  (en el nombre del backend se quitan los `_`: `exllama_v2` → `exllamav2`).
+- En Atom, antes de cada modelo espera a que la GPU esté libre (`amd-smi process` sin procesos),
+  para que la memoria del dispositivo no se contamine con otro proceso.
+- Una vez terminado, se pasa a `raw_results` siguiendo su README: cada corrida N va en
+  `results_quantized[-runN]/<backend>/` y la carpeta se nombra por el `linear_impl` real.
 
 ### NVIDIA y ROCm
 

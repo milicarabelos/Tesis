@@ -72,7 +72,8 @@ def slug(s: str) -> str:
 
 
 def to_model_args(entry: str) -> str:
-    return entry if "=" in entry else f"pretrained={entry}"
+    # "ruta" o "ruta,clave=valor" -> se antepone pretrained=; un model_args completo queda igual
+    return entry if "=" in entry.split(",", 1)[0] else f"pretrained={entry}"
 
 
 def sync():
@@ -153,6 +154,26 @@ def mem_stats():
 # claves del model_args que van a HFLM y no a from_pretrained
 HFLM_KEYS = {"max_length", "add_bos_token", "truncation", "max_batch_size"}
 
+# awq_backend=<nombre> en el model_args -> AwqConfig(backend=<nombre>); clase de capa esperada.
+# Si después de cargar las capas no son de esa clase, la corrida se aborta.
+AWQ_BACKEND_IMPL = {
+    "gemm_triton": "AwqGEMMTritonLinear",
+    "exllama_v2": "AwqExllamaV2Linear",
+    "torch_awq": "AwqTorchLinear",
+    "gemm": "AwqGEMMLinear",
+    "marlin": "AwqMarlinLinear",
+}
+
+
+def check_awq_backend(model, backend):
+    """Aborta si alguna capa cuantizada no usa el kernel del backend pedido."""
+    impls = {type(m).__name__ for m in model.modules()
+             if "Linear" in type(m).__name__ and type(m) is not torch.nn.Linear}
+    expected = AWQ_BACKEND_IMPL[backend]
+    if impls != {expected}:
+        raise RuntimeError(f"awq_backend={backend} esperaba capas {expected} pero se cargaron {sorted(impls)}; "
+                           "se aborta la corrida (¿env conda equivocado o backend no disponible?)")
+
 
 def load_hf(entry, cfg):
     """Carga modelo + tokenizer con transformers. Acá se puede customizar la config de carga."""
@@ -173,6 +194,12 @@ def load_hf(entry, cfg):
         args["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=dtype, **bnb_4bit)
     elif args.pop("load_in_8bit", False):
         args["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
+    awq_backend = args.pop("awq_backend", None)
+    if awq_backend:
+        if awq_backend not in AWQ_BACKEND_IMPL:
+            raise ValueError(f"awq_backend={awq_backend} desconocido; opciones: {sorted(AWQ_BACKEND_IMPL)}")
+        from transformers import AwqConfig
+        args["quantization_config"] = AwqConfig(bits=4, backend=awq_backend)
     dtype_kw = "dtype" if Version(transformers.__version__) >= Version("4.56") else "torch_dtype"
     args.setdefault("device_map", {"": 0} if cfg["device"] == "cuda" else "cpu")
 
@@ -332,7 +359,13 @@ def evaluate_model(entry, tasks, cfg, raw_dir, task_manager, force=False):
         "load_peak_mem_gb": load_mem.get("peak_mem_alloc_gb"),
         "load_peak_mem_device_gb": load_mem.get("peak_mem_device_gb"),
         "linear_impl": linear_impl(model),
+        "conda_env": Path(sys.prefix).name,
     }
+    awq_backend = simple_parse_args_string(to_model_args(entry)).get("awq_backend")
+    if awq_backend:
+        # antes de escribir nada en el raw: si el kernel no es el pedido, no se guarda ninguna medida
+        check_awq_backend(model, awq_backend)
+        load_extra["awq_backend"] = awq_backend
     print(f"model [{label}] charged in [load]:[{load_time:.1f}s] {load_extra}", flush=True)
 
     # ---- micro-benchmark de inferencia (una vez por modelo) ----
