@@ -218,7 +218,7 @@ def main():
         logging_steps=10,
         report_to=[],
         remove_unused_columns=False,
-        dataloader_num_workers=2,
+        dataloader_num_workers=0,  # workers segfaultean en gordito (HAMI vGPU)
     )
 
     class Timer(TrainerCallback):

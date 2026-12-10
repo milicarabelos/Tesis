@@ -11,3 +11,4 @@ models/
 *.xlsx
 *.safetensors
 *.gguf
+*.ipynb_checkpoints
