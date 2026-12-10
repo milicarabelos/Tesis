@@ -10,6 +10,8 @@ Gráficos de la tesis a partir de los resultados de [`raw_results`](../raw_resul
   `figs/` con el prefijo de la pregunta (`P1_02_...pdf`) para usarlas con `\includegraphics`.
   - `P1_calidad_vs_recursos.ipynb`: P1, calidad vs. uso de recursos por modelo, método y tipo de tarea
     (AWQ/RTN con un backend por máquina, `BACKEND_P1`).
+  - `P2_hardware_backends.ipynb`: P2, efecto de la plataforma (CUDA vs. ROCm) y del backend de AWQ/RTN:
+    viabilidad, speedup contra el fp16 de la misma máquina, memoria, score y tiempo por backend.
 - `archive/plots.ipynb`, `archive/plots_quantized.ipynb`: notebooks anteriores, que leen los JSON por su cuenta.
   No distinguen máquina ni backend: con la estructura actual de `raw_results` mezclan kernels
   (AWQ quedaría con k = 9 corridas de tres kernels distintos). Quedan como referencia; las reemplazan las de cada pregunta.
