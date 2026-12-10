@@ -8,9 +8,9 @@ Gráficos de la tesis a partir de los resultados de [`raw_results`](../raw_resul
   un solo lugar.
 - Las notebooks van una por pregunta de la tesis (`P1_...ipynb`, `P2_...ipynb`, se agregan aparte). Las figuras se guardan en
   `figs/` con el prefijo de la pregunta (`P1_02_...pdf`) para usarlas con `\includegraphics`.
-- `plots.ipynb`, `plots_quantized.ipynb`: notebooks anteriores, que leen los JSON por su cuenta.
+- `archive/plots.ipynb`, `archive/plots_quantized.ipynb`: notebooks anteriores, que leen los JSON por su cuenta.
   No distinguen máquina ni backend: con la estructura actual de `raw_results` mezclan kernels
-  (AWQ quedaría con k = 9 corridas de tres kernels distintos). Se van a reemplazar por las de cada pregunta.
+  (AWQ quedaría con k = 9 corridas de tres kernels distintos). Quedan como referencia; las reemplazan las de cada pregunta.
 
 Requiere `pandas`, `numpy` y `matplotlib` (`scipy` opcional, para el t de Student con cualquier
 nivel de confianza).
