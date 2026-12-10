@@ -36,8 +36,8 @@ fi
 
 [[ -n "${ADAPTERS// /}" || "$BASELINE" == 1 ]] || { echo "no hay adapters en $ADIR para $NAME" >&2; exit 1; }
 
-# tareas entrenadas + MMLU para medir olvido; SQAC no se entrena (agregarla a mano si se quiere medir su olvido)
-export BENCHMARKS="${BENCHMARKS:-boolq wic openbookqa mmlu}"
+# tareas entrenadas + SQAC y MMLU para medir olvido (SQAC no se entrena)
+export BENCHMARKS="${BENCHMARKS:-boolq wic openbookqa sqac mmlu}"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/benchmarks/results}"
 export BATCH_SIZE="${BATCH_SIZE:-8}"
 export NUM_FEWSHOT="${NUM_FEWSHOT:-0}"
