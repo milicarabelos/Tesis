@@ -56,7 +56,7 @@ TASKS = ["boolq", "wic", "openbookqa", "sqac"]
 BACKEND_P1 = {"Atom": "exllama_v2", "Gordito": "marlin"}
 
 # Métrica(s) de calidad de cada tarea; el resto usa "acc".
-SCORE_METRIC = {"sqac": ["f1", "precision", "recall"]}
+SCORE_METRIC = {"sqac": [ "precision", "recall"]}
 
 METHOD_ORDER = ["baseline", "AWQ", "bnb NF4", "RTN"]
 METHOD_COLORS = {"baseline": "#2a78d6", "AWQ": "#eb6834", "bnb NF4": "#eda100", "RTN": "#1baf7a"}
@@ -358,6 +358,39 @@ def bottom_legend(ax, n, title="Método", y=-0.1):
     ax.legend(title=title, loc="upper center", bbox_to_anchor=(0.5, y), ncol=max(n, 1), frameon=False)
 
 
+def grouped_bars(ax, data, group_col, groups, series_col, series, colors, value_col="mean",
+                 err_col="ci_half", fmt="{:.2f}", log=False, ylim=None, labels=True):
+    """Barras agrupadas: un grupo por valor de `group_col` (eje x), una barra por `series`.
+
+    La barra de error es `err_col` (IC 95 %). Nunca baja de 0; en escala log, de 0.95·valor.
+    """
+    x = np.arange(len(groups))
+    series = [s for s in series if s in set(data[series_col].astype(str))]
+    width = 0.8 / max(len(series), 1)
+    top = ylim[1] if ylim else np.nanmax((data[value_col] + data[err_col].fillna(0)).astype(float))
+    for i, s in enumerate(series):
+        sub = data[data[series_col].astype(str) == s].set_index(group_col).reindex(groups)
+        vals = sub[value_col].astype(float).values
+        errs = np.nan_to_num(sub[err_col].astype(float).values)
+        lower = np.minimum(errs, vals * 0.95) if log else np.minimum(errs, np.nan_to_num(vals))
+        xx = x + (i - (len(series) - 1) / 2) * width
+        ax.bar(xx, vals, width * 0.92, label=s, color=colors[s])
+        ax.errorbar(xx, vals, yerr=[lower, errs], fmt="none", ecolor="#333333", elinewidth=1.2, capsize=3)
+        if labels:
+            for xi, v, e in zip(xx, vals, errs):
+                if not np.isnan(v):
+                    y_txt = (v + e) * 1.08 if log else v + e + top * 0.01
+                    ax.text(xi, y_txt, fmt.format(v), ha="center", va="bottom", fontsize=7, color="#333333")
+    if log:
+        ax.set_yscale("log")
+    ax.set_xticks(x)
+    ax.set_xticklabels(groups)
+    if ylim:
+        ax.set_ylim(*ylim)
+    style_ax(ax)
+    return series
+
+
 def savefig(fig, name: str, formats=("pdf", "png"), dpi=200):
     """Guarda en plots/figs/<name>.<fmt>. Usar el prefijo de la pregunta: P1_..., P2_..."""
     FIGS_DIR.mkdir(exist_ok=True)
@@ -370,7 +403,7 @@ __all__ = [
     "BACKEND_ORDER", "BACKEND_COLORS", "MACHINE_ORDER", "PERF_KEYS", "TASK_KEYS", "Z95", "FIGS_DIR",
     "load_results", "select_backends", "score_metrics", "main_scores", "t_crit",
     "summarize_runs", "summarize_scores", "coverage", "check_coverage",
-    "style_ax", "bottom_legend", "savefig",
+    "style_ax", "bottom_legend", "grouped_bars", "savefig",
 ]
 
 

@@ -6,8 +6,10 @@ Gráficos de la tesis a partir de los resultados de [`raw_results`](../raw_resul
   comunes (resúmenes con IC 95 %, colores, guardado de figuras). Las notebooks no leen JSON
   directamente: todo pasa por acá, así un cambio en la estructura de `raw_results` se arregla en
   un solo lugar.
-- Las notebooks van una por pregunta de la tesis (`P1_...ipynb`, `P2_...ipynb`, se agregan aparte). Las figuras se guardan en
+- Una notebook por pregunta de la tesis. Las figuras se guardan en
   `figs/` con el prefijo de la pregunta (`P1_02_...pdf`) para usarlas con `\includegraphics`.
+  - `P1_calidad_vs_recursos.ipynb`: P1, calidad vs. uso de recursos por modelo, método y tipo de tarea
+    (AWQ/RTN con un backend por máquina, `BACKEND_P1`).
 - `archive/plots.ipynb`, `archive/plots_quantized.ipynb`: notebooks anteriores, que leen los JSON por su cuenta.
   No distinguen máquina ni backend: con la estructura actual de `raw_results` mezclan kernels
   (AWQ quedaría con k = 9 corridas de tres kernels distintos). Quedan como referencia; las reemplazan las de cada pregunta.
