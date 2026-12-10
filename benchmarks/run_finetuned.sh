@@ -2,8 +2,8 @@
 # Evalúa los adapters QLoRA de finetune/adapters con run_eval.py, junto con su baseline
 # (el mismo modelo en NF4 sin adapter). Todo en bf16, el compute dtype con el que se entrenó.
 # Cada adapter (y el baseline) se evalúa en una corrida separada:
-#   ${OUTPUT_DIR}_finetuned-<tarea>-s<seed>/resultados_finetuned-<tarea>-s<seed>.xlsx   (ej. finetuned-boolq-s0)
-#   ${OUTPUT_DIR}_finetuned-baseline/...
+#   ${OUTPUT_DIR}_finetuned-<modelo>-<tarea>-s<seed>/resultados_...xlsx   (ej. finetuned-Llama-3.1-8B-boolq-s0)
+#   ${OUTPUT_DIR}_finetuned-<modelo>-baseline/...
 # y el log de cada corrida en <esa carpeta>/logs/<fecha>.log (nunca se pisa).
 #
 # uso: run_finetuned.sh [--model ID] [--baseline 0|1]
@@ -57,10 +57,10 @@ run_one() {
     || echo "[ERROR] $exp falló (ver $log)" >&2
 }
 
-[[ "$BASELINE" == 1 ]] && run_one finetuned-baseline "$NF4"
+[[ "$BASELINE" == 1 ]] && run_one "finetuned-$NAME-baseline" "$NF4"
 # peft va primero: run_eval.py usa la entrada como label y la recorta a 150 caracteres
 for a in $ADAPTERS; do
   task="$(basename "$a")"; task="${task#"$NAME"-}"   # Llama-3.1-8B-boolq-s0 -> boolq-s0
-  run_one "finetuned-$task" "peft=$a,$NF4"
+  run_one "finetuned-$NAME-$task" "peft=$a,$NF4"
 done
 echo "===== FIN $(date) ====="
